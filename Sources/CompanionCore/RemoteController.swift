@@ -1,14 +1,13 @@
 import Foundation
 import Observation
 
-/// The app's brain: finds the Apple TV, pairs, stays connected, and sends what the user does in order.
+/// Looks after one Apple TV: pairs, stays connected, and sends what the user does in order. `AppleTVHub` has one for each.
 @MainActor
 @Observable
 public final class RemoteController {
     public enum Phase: Equatable, Sendable {
-        /// Looking for the Apple TV used last time, or for any at all.
+        /// It hasn't been seen on the network yet.
         case searching
-        case choosing
         case startingPairing(String)
         case enterPIN(String, wasWrong: Bool)
         case checkingPIN(String)
@@ -29,14 +28,11 @@ public final class RemoteController {
     }
 
     private enum Action {
-        case button(RemoteButton, pressed: Bool), touch(TouchEvent), text(String), toggleMute
+        case button(RemoteButton, pressed: Bool), touch(TouchEvent), text(String), toggleMute, open(TVApp)
     }
 
+    public let name: String
     public private(set) var phase = Phase.searching
-    public private(set) var devices: [AppleTVDevice] = []
-    /// True once we've looked for a while without finding the Apple TV we want.
-    public private(set) var searchIsTakingLong = false
-    public private(set) var localNetworkDenied = false
     /// Text of the field focused on the TV; nil when no field has focus.
     public private(set) var remoteText: String?
     public private(set) var canMute = false
@@ -44,16 +40,19 @@ public final class RemoteController {
     /// nil until the Apple TV tells us.
     public private(set) var isAwake: Bool?
     public private(set) var notice: String?
+    /// nil until the Apple TV has sent its list.
+    public private(set) var apps: [TVApp]?
+    public private(set) var appsUnavailable = false
 
     private let store: CredentialStore
-    private let defaults: UserDefaults
     private let displayName: String
     private let timing: Timing
-    private var browser: AppleTVBrowser?
+    var onConnected: () -> Void = {}
+    /// Pairing puts a PIN on the TV, so it only starts when the user has just asked for this Apple TV.
+    var mayPair = false
     private var client: CompanionClient?
     private var target: AppleTVDevice?
     private var work: Task<Void, Never>?
-    private var patience: Task<Void, Never>?
     private var textDebounce: Task<Void, Never>?
     private var failures = 0
     private var volumeBeforeMute: Double?
@@ -61,11 +60,9 @@ public final class RemoteController {
     private let actions: AsyncStream<Action>
     private let enqueue: AsyncStream<Action>.Continuation
 
-    private static let lastDeviceKey = "lastAppleTV"
-
-    public init(store: CredentialStore = KeychainStore(), defaults: UserDefaults = .standard, displayName: String, timing: Timing = .init()) {
+    init(name: String, store: CredentialStore, displayName: String, timing: Timing) {
+        self.name = name
         self.store = store
-        self.defaults = defaults
         self.displayName = displayName
         self.timing = timing
         (actions, enqueue) = AsyncStream.makeStream()
@@ -75,82 +72,33 @@ public final class RemoteController {
     }
 
     public var isConnected: Bool { if case .connected = phase { true } else { false } }
-    public var rememberedDevice: String? { defaults.string(forKey: Self.lastDeviceKey) }
 
-    // MARK: Finding
-
-    public func start() {
-        let browser = AppleTVBrowser()
-        browser.onUpdate = { [weak self] update in
-            switch update {
-            case .devices(let devices):
-                self?.localNetworkDenied = false
-                self?.found(devices)
-            case .denied: self?.localNetworkDenied = true
-            case .failed: self?.searchIsTakingLong = true
-            }
-        }
-        self.browser = browser
-        browser.start()
-        waitPatiently()
-    }
-
-    public func searchAgain() {
-        localNetworkDenied = false
-        browser?.start()
-        if case .choosing = phase { phase = .searching }
-        waitPatiently()
-    }
-
-    private func waitPatiently() {
-        searchIsTakingLong = false
-        patience?.cancel()
-        patience = Task { [timing] in
-            try? await Task.sleep(for: timing.searchPatience)
-            if !Task.isCancelled { self.searchIsTakingLong = true }
-        }
-    }
-
-    /// Called with everything currently on the network.
-    public func found(_ devices: [AppleTVDevice]) {
-        self.devices = devices
+    /// Called when this Apple TV is on the network, including when its address changes.
+    func found(_ device: AppleTVDevice) {
+        let isNew = device != target
         switch phase {
-        case .searching:
-            if let remembered = rememberedDevice {
-                if let device = devices.first(where: { $0.name == remembered }) { choose(device) }
-            } else if !devices.isEmpty {
-                phase = .choosing
-            }
-        case .choosing where devices.isEmpty: phase = .searching
-        case .disconnected(let name, _):
-            // It's back: no need to sit out the rest of the retry delay.
-            if let device = devices.first(where: { $0.name == name }), device != target || failures > 1 { connect(to: device) }
-        default: break
+        case .searching: open(device)
+        // It's back: no need to sit out the rest of the retry delay.
+        case .disconnected where isNew || failures > 1: connect(to: device)
+        default: target = device
         }
     }
 
-    public func choose(_ device: AppleTVDevice) {
+    private func open(_ device: AppleTVDevice) {
         do {
-            if try store.load(device: device.name) != nil { connect(to: device) } else { pair(with: device) }
+            if try mayPair && store.load(device: name) == nil { pair(with: device) } else { connect(to: device) }
         } catch {
             target = device
-            phase = .pairingFailed(device.name, reason: "The saved pairing couldn’t be read from the Keychain. Allow access when macOS asks, or pair again.")
+            phase = .pairingFailed(name, reason: Self.keychainProblem)
         }
     }
 
-    /// Leaves the current Apple TV and shows the list.
-    public func chooseAnother() {
-        disconnect()
-        target = nil
-        defaults.removeObject(forKey: Self.lastDeviceKey)
-        phase = devices.isEmpty ? .searching : .choosing
-        waitPatiently()
-    }
+    private static let keychainProblem = "The saved pairing couldn’t be read from the Keychain. Allow access when macOS asks, or pair again."
 
-    /// Deletes this Mac's saved pairing.
-    public func forgetCurrentDevice() {
-        if let name = target?.name { try? store.delete(device: name) }
-        chooseAnother()
+    func stop() {
+        disconnect()
+        enqueue.finish()
+        phase = .searching
     }
 
     // MARK: Pairing
@@ -225,20 +173,20 @@ public final class RemoteController {
         volumeBeforeMute = nil
         isAwake = nil
         notice = nil
+        apps = nil
+        appsUnavailable = false
     }
 
     private func connect(to device: AppleTVDevice) {
         disconnect()
-        if target?.name != device.name { failures = 0 }
         target = device
         let credentials: PairingCredentials
         do {
             guard let saved = try store.load(device: device.name) else { return phase = .needsPairing(device.name) }
             credentials = saved
         } catch {
-            return phase = .pairingFailed(device.name, reason: "The saved pairing couldn’t be read from the Keychain. Allow access when macOS asks, or pair again.")
+            return phase = .pairingFailed(device.name, reason: Self.keychainProblem)
         }
-        defaults.set(device.name, forKey: Self.lastDeviceKey)
         phase = .connecting(device.name)
         let client = makeClient(device)
         work = Task {
@@ -249,6 +197,8 @@ public final class RemoteController {
                 guard !Task.isCancelled else { return }
                 failures = 0
                 phase = .connected(device.name)
+                onConnected()
+                loadApps()
                 for await event in client.events {
                     guard !Task.isCancelled else { return }
                     handle(event)
@@ -277,7 +227,7 @@ public final class RemoteController {
         work = Task {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
-            connect(to: devices.first { $0.name == device.name } ?? device)
+            connect(to: target ?? device)
         }
     }
 
@@ -287,7 +237,7 @@ public final class RemoteController {
         switch phase {
         case .connected, .connecting, .disconnected:
             failures = 0
-            connect(to: devices.first { $0.name == target.name } ?? target)
+            connect(to: target)
         default: break
         }
     }
@@ -346,6 +296,19 @@ public final class RemoteController {
         if isConnected { enqueue.yield(.button(on ? .wake : .sleep, pressed: false)) }
     }
 
+    /// Asks for the current list, keeping the old one meanwhile.
+    public func loadApps() {
+        guard isConnected, let client else { return }
+        Task {
+            let list = try? await client.apps()
+            guard client === self.client else { return }
+            if let list { apps = list }
+            appsUnavailable = list == nil
+        }
+    }
+
+    public func open(_ app: TVApp) { if isConnected { enqueue.yield(.open(app)) } }
+
     /// Replaces the TV's text, a moment after the user stops typing.
     public func setText(_ text: String, immediately: Bool = false) {
         guard isConnected, remoteText != nil else { return }
@@ -371,6 +334,7 @@ public final class RemoteController {
                 if button == .volumeUp || button == .volumeDown { isMuted = false }
             case .touch(let event): try await client.touch(event.phase, x: event.x, y: event.y)
             case .text(let text): _ = try await client.replaceText(text)
+            case .open(let app): try await client.open(app)
             case .toggleMute:
                 if isMuted {
                     try await client.setVolume(volumeBeforeMute ?? 0.3)
@@ -383,7 +347,7 @@ public final class RemoteController {
             }
             notice = nil
         } catch CompanionError.commandFailed(_) {
-            notice = "The Apple TV didn’t accept that."
+            if case .open(let app) = action { notice = "Couldn’t open \(app.name)." } else { notice = "The Apple TV didn’t accept that." }
         } catch CompanionError.timedOut {
             // No answer to a button press means the connection is dead even if it hasn't closed.
             await client.close()

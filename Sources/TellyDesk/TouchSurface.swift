@@ -7,24 +7,23 @@ struct TouchSurface: View {
     let remote: RemoteController
     @State private var highlighted: RemoteButton?
 
-    private static let arrows: [(RemoteButton, String, Alignment)] = [
-        (.up, "chevron.up", .top), (.down, "chevron.down", .bottom), (.left, "chevron.left", .leading), (.right, "chevron.right", .trailing),
-    ]
+    private static let edges: [(RemoteButton, Alignment)] = [(.up, .top), (.down, .bottom), (.left, .leading), (.right, .trailing)]
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.quaternary.opacity(0.6))
-            Circle().fill(.quaternary.opacity(highlighted == .select ? 1 : 0.35)).padding(46)
-            ForEach(Self.arrows, id: \.0) { button, symbol, alignment in
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(highlighted == button ? .primary : .tertiary)
+            Circle().fill(Style.keyFill)
+            Circle().fill(.white.opacity(highlighted == .select ? 0.22 : 0.08)).padding(Style.pad * 0.21)
+            ForEach(Self.edges, id: \.0) { button, alignment in
+                Circle()
+                    .fill(Style.keySymbol)
+                    .frame(width: highlighted == button ? 9 : 5, height: highlighted == button ? 9 : 5)
+                    .frame(width: 10, height: 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
-                    .padding(16)
+                    .padding(9)
             }
             TouchInput(remote: remote, highlighted: $highlighted)
         }
-        .frame(width: 212, height: 212)
+        .frame(width: Style.pad, height: Style.pad)
         .help("Drag or scroll to swipe. Click the middle to select, or an edge to move.")
         .accessibilityElement()
         .accessibilityLabel("Touch area")

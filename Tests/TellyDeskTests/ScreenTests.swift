@@ -33,11 +33,10 @@ import Testing
     /// Set SNAPSHOT_DIR to save a picture of each message.
     @Test func messages() async throws {
         guard let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] else { return }
-        let remote = RemoteController(defaults: UserDefaults(suiteName: "screen-\(UUID())")!, displayName: "Test")
         let states: [(String, TVScreen)] = [("off", TVScreen()), ("starting", TVScreen(state: .starting)), ("denied", TVScreen(state: .denied)),
                                             ("failed", TVScreen(state: .failed("The Apple TV didn’t share its screen."))), ("black", TVScreen(state: .showing, isBlack: true))]
         for (name, screen) in states {
-            let host = NSHostingView(rootView: ScreenWindow(remote: remote, screen: screen))
+            let host = NSHostingView(rootView: ScreenWindow(screen: screen, retry: {}))
             host.frame = NSRect(x: 0, y: 0, width: 480, height: 270)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

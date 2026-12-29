@@ -22,6 +22,8 @@ public final class FakeAppleTV: @unchecked Sendable {
     fileprivate var level = 0.5
     fileprivate var pinCode = "1234"
     fileprivate var ignoresCommands = false
+    /// Bundle identifier, then name.
+    public static let apps: KeyValuePairs = ["com.example.video": "Video", "com.example.photos": "Photos", "com.apple.TVSettings": "Settings"]
     public var onCommand: (@Sendable (Command) -> Void)?
     public var onPIN: (@Sendable (String) -> Void)?
 
@@ -105,6 +107,8 @@ public final class FakeAppleTV: @unchecked Sendable {
         case "TVRCSessionStart": return content
         case "FetchAttentionState": return ["state": 3]
         case "_tiStart": return fieldContent
+        case "FetchLaunchableApplicationsEvent": return .dictionary(Self.apps.map { .init(.string($0.key), .string($0.value)) })
+        case "_launchApp": return Self.apps.contains { .string($0.key) == content["_bundleID"] } ? [:] : nil
         case "_interest":
             link.send(.encryptedOPACK, ["_i": "_iMC", "_x": 1, "_t": 1, "_c": ["_mcF": 0x103]])
             return [:]

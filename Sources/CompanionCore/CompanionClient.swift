@@ -12,6 +12,13 @@ public enum RemoteButton: Int64, Sendable, CaseIterable {
 
 public enum TouchPhase: Int64, Sendable { case began = 1, moved = 3, ended = 4, clicked = 5 }
 
+/// An app installed on the Apple TV.
+public struct TVApp: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public init(id: String, name: String) { self.id = id; self.name = name }
+}
+
 /// One network connection to an Apple TV, speaking the Companion Link protocol.
 public actor CompanionClient {
     public enum Event: Sendable, Equatable {
@@ -270,6 +277,18 @@ public actor CompanionClient {
     public func send(_ button: RemoteButton, pressed: Bool) async throws {
         try await request("_hidC", ["_hBtS": pressed ? 1 : 2, "_hidC": .int(button.rawValue)])
     }
+
+    /// Every app that can be opened, by name.
+    public func apps() async throws -> [TVApp] {
+        guard case .dictionary(let pairs) = try await request("FetchLaunchableApplicationsEvent") else { throw CompanionError.badResponse }
+        return pairs.compactMap { pair in
+            guard let id = pair.key.stringValue, let name = pair.value.stringValue else { return nil }
+            return TVApp(id: id, name: name)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    public func open(_ app: TVApp) async throws { try await request("_launchApp", ["_bundleID": .string(app.id)]) }
 
     /// Coordinates run from 0 to 1000 in both directions, from the top left.
     public func touch(_ phase: TouchPhase, x: Int, y: Int) throws {

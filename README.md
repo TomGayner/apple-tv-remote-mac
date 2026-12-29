@@ -1,6 +1,6 @@
 # TellyDesk
 
-See and control your Apple TV from your Mac. TellyDesk works like the Apple TV remote on an iPhone, and can show the Apple TV's screen in a window. It talks straight to the Apple TV over your home network. No account, no cloud, no third-party code.
+See and control your Apple TV from your Mac. TellyDesk works like the Apple TV remote on an iPhone, can show the Apple TV's screen in a window, and controls several Apple TVs at once from the menu bar. It talks straight to the Apple TV over your home network, with no account.
 
 ## Install
 
@@ -101,12 +101,12 @@ Click the remote window first, so it receives your keys.
 | Return | Select |
 | Esc | Back |
 | Space | Play/Pause |
-| H | TV/Home |
+| H or Delete | TV/Home |
 | + (or =) | Volume up |
 | − | Volume down |
 | M | Mute or unmute |
 
-Hold a key to hold that button, for example an arrow to keep moving. ⌘↑ and ⌘↓ also change the volume, ⌘D shows the Apple TV's screen, and ⌘Q quits the app.
+Hold a key to hold that button, for example an arrow to keep moving. ⌘↑ and ⌘↓ also change the volume, ⌘F searches the Apple TV's apps, ⌘D shows its screen, ⌘W hides the remote, ⌘0 brings it back, and ⌘Q quits the app.
 
 ## Mouse and trackpad
 
@@ -117,15 +117,33 @@ Hold a key to hold that button, for example an arrow to keep moving. ⌘↑ and 
 | Click an edge of the touch area | Move that way |
 | Hold the mouse button on the touch area or a button | Hold |
 
-The menu bar icon has the main buttons too. Turn it off under **Remote › Show in Menu Bar**.
+The menu bar icon has the main buttons too, under **Control**.
 
 ## Typing
 
 When a text field is selected on the TV, a box appears in the app. What you type replaces the text on the TV. Return or Esc takes the keyboard back to controlling the TV.
 
+## Opening apps
+
+Click **Apps** at the top of a remote. Press ⌘F to search, and Return to open the first match. The apps are also in the **Remote** menu, under **Open App**.
+
+The Apple TV doesn't send pictures of its apps, so TellyDesk gets them from Apple's App Store. That tells Apple which apps it's looking up. The pictures are kept on your Mac, so each is only fetched once.
+
+## Using several Apple TVs
+
+Each Apple TV has its own remote, and they all stay connected at the same time. Click the menu bar icon to see them, with the connected ones in green, and choose one to open its remote. You can also switch from the ⋯ menu. The first time you open one, you pair with it.
+
+- Closing a remote only hides it. **Disconnect**, in the ⋯ menu, stops using that Apple TV until you open it again.
+- Keys go to the Apple TV whose window you clicked last.
+- Each remote remembers its place on the screen.
+
+## Options
+
+The **Options** menu, also under the menu bar icon, has **Keep Remotes on Top**, **Open at Login**, **Show in Dock** and **Show in Menu Bar**.
+
 ## Seeing the Apple TV's screen
 
-Click the display icon in the remote window, or press ⌘D. The keyboard shortcuts work in the screen window too.
+Click the screen button at the top left of the remote, or press ⌘D. The keyboard shortcuts work in the screen window too.
 
 - macOS asks for **camera** permission, because it treats the Apple TV's screen as a camera. The app only shows the picture and never records it.
 - The first time, a code may appear on the TV. Type it into the Mac.
@@ -159,8 +177,8 @@ swift run fake-apple-tv
 
 ## How it's organised
 
-- `Sources/CompanionCore`: the protocol, encryption, discovery, Keychain and connection logic
-- `Sources/TellyDesk`: the window, keyboard and menu bar
+- `Sources/CompanionCore`: the protocol, encryption, discovery, Keychain and connection logic. `AppleTVHub` has one `RemoteController` for each Apple TV
+- `Sources/TellyDesk`: the windows, keyboard and menu bar
 - `Sources/FakeAppleTVKit`, `Sources/fake-apple-tv`: the pretend Apple TV, not included in the app
 - `Support`, `scripts`: app settings, icon and build script
 
@@ -170,4 +188,4 @@ swift run fake-apple-tv
 
 ## Credits
 
-The Companion Link protocol was worked out by the [pyatv](https://github.com/postlund/pyatv) project (MIT licence, © Pierre Ståhl). This is a separate Swift implementation based on its documentation and source. The SRP test vectors come from Apple's [HomeKitADK](https://github.com/apple/HomeKitADK) (Apache License 2.0). See `THIRD-PARTY-NOTICES.md`.
+The Companion Link protocol was worked out by the [pyatv](https://github.com/postlund/pyatv) project (MIT licence, © Pierre Ståhl). This is a separate Swift implementation based on its documentation and source. The look of the remote, with its app tiles and menu bar list, is adapted from [Itsytv](https://github.com/nickustinov/itsytv-macos) (MIT licence, © Nick Ustinov). The SRP test vectors come from Apple's [HomeKitADK](https://github.com/apple/HomeKitADK) (Apache License 2.0). See `THIRD-PARTY-NOTICES.md`.

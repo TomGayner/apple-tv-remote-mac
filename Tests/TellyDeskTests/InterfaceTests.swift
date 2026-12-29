@@ -14,6 +14,14 @@ private final class MemoryStore: CredentialStore, @unchecked Sendable {
     func delete(device: String) { lock.withLock { items[device] = nil } }
 }
 
+private final class Asked: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [URL] = []
+    var urls: [URL] { lock.withLock { list } }
+    func add(_ url: URL) { lock.withLock { list.append(url) } }
+    func clear() { lock.withLock { list = [] } }
+}
+
 @MainActor
 @Suite(.serialized) struct InterfaceTests {
     private let tv = FakeAppleTV()
@@ -26,19 +34,30 @@ private final class MemoryStore: CredentialStore, @unchecked Sendable {
         }
     }
 
-    private func makeRemote() -> RemoteController {
+    private func makeWindows(pictures: AppPictures? = nil) -> Windows {
         var timing = RemoteController.Timing()
         timing.retryDelays = [.seconds(60)]
-        return RemoteController(store: MemoryStore(), defaults: UserDefaults(suiteName: "ui-\(UUID())")!, displayName: "Test", timing: timing)
+        let defaults = UserDefaults(suiteName: "ui-\(UUID())")!
+        let hub = AppleTVHub(store: MemoryStore(), defaults: defaults, displayName: "Test", timing: timing)
+        return Windows(hub: hub, pictures: pictures ?? AppPictures(folder: nil) { _ in throw URLError(.notConnectedToInternet) }, defaults: defaults)
+    }
+
+    private func connect(_ hub: AppleTVHub, _ name: String) async throws -> RemoteController {
+        hub.found([AppleTVDevice(name: name, model: "AppleTV14,1", endpoint: try await tv.start())])
+        let remote = hub.open(name)
+        try await wait("PIN") { remote.phase == .enterPIN(name, wasWrong: false) }
+        remote.submit(pin: "1234")
+        try await wait("connected") { remote.isConnected && remote.apps != nil && remote.canMute }
+        return remote
     }
 
     /// Set SNAPSHOT_DIR to save a picture of each state.
-    private func snapshot(_ name: String, _ remote: RemoteController) async throws {
+    private func snapshot(_ name: String, _ view: some View) async throws {
         guard let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] else { return }
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let host = NSHostingView(rootView: RemoteWindow(remote: remote))
+            let host = NSHostingView(rootView: view)
             host.appearance = NSAppearance(named: appearance)
-            host.frame = NSRect(x: 0, y: 0, width: 252, height: 610)
+            host.frame = NSRect(origin: .zero, size: Style.panel)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = host // never ordered on screen
@@ -52,25 +71,115 @@ private final class MemoryStore: CredentialStore, @unchecked Sendable {
     }
 
     @Test func everyState() async throws {
-        let remote = makeRemote()
-        try await snapshot("1-searching", remote)
-        let device = AppleTVDevice(name: "Living Room", model: "AppleTV5,3", endpoint: try await tv.start())
-        remote.found([device])
-        try await snapshot("2-choosing", remote)
-        remote.choose(device)
-        try await wait("PIN") { remote.phase == .enterPIN("Living Room", wasWrong: false) }
+        let windows = makeWindows(), hub = windows.hub, name = "Living Room", panel = PanelState()
+        let view = RemotePanel(name: name, windows: windows, panel: panel)
+        try await snapshot("0-looking", ChooserPanel(windows: windows))
+        hub.found([AppleTVDevice(name: name, model: "AppleTV5,3", endpoint: try await tv.start())])
+        try await snapshot("1-choosing", ChooserPanel(windows: windows))
+        let remote = hub.open(name)
+        try await wait("PIN") { remote.phase == .enterPIN(name, wasWrong: false) }
         remote.submit(pin: "0000")
-        try await wait("wrong PIN") { remote.phase == .enterPIN("Living Room", wasWrong: true) }
-        try await snapshot("3-wrong-pin", remote)
+        try await wait("wrong PIN") { remote.phase == .enterPIN(name, wasWrong: true) }
+        try await snapshot("2-wrong-pin", view)
         remote.submit(pin: "1234")
-        try await wait("connected") { remote.isConnected && remote.canMute }
-        try await snapshot("4-connected", remote)
+        try await wait("connected") { remote.isConnected && remote.canMute && remote.apps != nil }
+        try await snapshot("3-connected", view)
+        panel.tab = .apps
+        try await snapshot("4-apps", view)
+        panel.tab = .remote
         tv.focusTextField("search")
         try await wait("typing") { remote.remoteText != nil }
-        try await snapshot("5-typing", remote)
+        try await snapshot("5-typing", view)
         tv.dropConnections()
         try await wait("lost") { !remote.isConnected }
-        try await snapshot("6-disconnected", remote)
+        try await snapshot("6-disconnected", view)
+        tv.stop()
+    }
+
+    @Test func appSearch() {
+        let apps = [TVApp(id: "a", name: "Apple Music"), TVApp(id: "b", name: "BBC iPlayer"), TVApp(id: "c", name: "Música Plus")]
+        #expect(AppsView.matches("", in: apps) == apps)
+        #expect(AppsView.matches("musi", in: apps).map(\.id) == ["a", "c"])
+        #expect(AppsView.matches("play bbc", in: apps).map(\.id) == ["b"])
+    }
+
+    @Test func appPictures() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pictures-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let image = NSImage(size: NSSize(width: 4, height: 4), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }.tiffRepresentation!
+        let reply = #"""
+        {"results":[{"bundleId":"com.example.video","artworkUrl512":"https://is1-ssl.mzstatic.com/a.jpg"},
+        {"bundleId":"com.example.elsewhere","artworkUrl512":"https://example.com/a.jpg"},
+        {"bundleId":"com.example.plain","artworkUrl512":"http://is1-ssl.mzstatic.com/a.jpg"},
+        {"bundleId":"com.example.uninvited","artworkUrl512":"https://is1-ssl.mzstatic.com/b.jpg"}]}
+        """#
+        let ids = ["com.example.video", "com.example.elsewhere", "com.example.plain", "com.apple.TVSettings", "../../escape", "a&country=x"]
+        let asked = Asked()
+        func pictures() -> AppPictures {
+            AppPictures(folder: folder) { url in
+                asked.add(url)
+                return url.host() == "itunes.apple.com" ? Data(reply.utf8) : image
+            }
+        }
+        let first = pictures()
+        await first.load(ids.map { TVApp(id: $0, name: $0) })
+        #expect(Set(first.images.keys) == ["com.example.video"])
+        #expect(asked.urls.allSatisfy { ["itunes.apple.com", "is1-ssl.mzstatic.com"].contains($0.host()) && $0.scheme == "https" })
+        let text = asked.urls.map(\.absoluteString).joined()
+        #expect(!text.contains("escape") && !text.contains("TVSettings") && !text.contains("country=x"))
+
+        asked.clear()
+        let second = pictures() // as if the app were opened again
+        await second.load([TVApp(id: "com.example.video", name: "Video")])
+        #expect(second.images.count == 1 && asked.urls.isEmpty)
+    }
+
+    @Test func panels() async throws {
+        let windows = makeWindows(), other = FakeAppleTV()
+        windows.showMain()
+        #expect(Set(windows.windows.keys) == [.chooser]) // nothing set up yet
+        _ = try await connect(windows.hub, "Den")
+        windows.hub.found(windows.hub.devices + [AppleTVDevice(name: "Attic", model: "AppleTV14,1", endpoint: try await other.start())])
+
+        // One panel each, side by side, and the list makes way.
+        windows.showRemote("Den")
+        windows.showRemote("Attic")
+        windows.showRemote("Den")
+        #expect(Set(windows.windows.keys) == [.remote("Den"), .remote("Attic")])
+        let den = try #require(windows.windows[.remote("Den")]), attic = try #require(windows.windows[.remote("Attic")])
+        #expect(den.frame.size == Style.panel && den.level == .floating && den.canBecomeKey)
+        #expect(!den.frame.intersects(attic.frame))
+        #expect(windows.remote(for: den)?.name == "Den" && windows.remote(for: attic)?.name == "Attic")
+
+        // ⌘F, twice in a row.
+        windows.panels["Den"]?.search()
+        #expect(windows.panels["Den"]?.tab == .apps && windows.panels["Den"]?.searches == 1)
+
+        // Hiding a connected one keeps it connected. Closing one that's still being paired gives up.
+        windows.closeRemote("Den")
+        #expect(windows.hub.remote(named: "Den")?.isConnected == true)
+        try await wait("PIN") { windows.hub.remote(named: "Attic")?.phase == .enterPIN("Attic", wasWrong: false) }
+        windows.closeRemote("Attic")
+        #expect(windows.windows.isEmpty && windows.hub.remotes.map(\.name) == ["Den"])
+
+        windows.showMain()
+        #expect(Set(windows.windows.keys) == [.remote("Den")])
+        windows.disconnect("Den")
+        #expect(Set(windows.windows.keys) == [.chooser] && windows.hub.remotes.isEmpty)
+        windows.windows[.chooser]?.close()
+        for name in ["Den", "Attic"] { NSWindow.removeFrame(usingName: "remote \(name)") }
+        tv.stop()
+        other.stop()
+    }
+
+    /// Keys and menus act on the Apple TV whose window is in use.
+    @Test func windowsBelongToTheirAppleTV() async throws {
+        let windows = makeWindows()
+        let remote = try await connect(windows.hub, "Den")
+        #expect(windows.active === remote && windows.remote(for: nil) == nil && windows.remote(for: NSWindow()) == nil)
+        #expect(windows.keepsOnTop)
+        windows.keepsOnTop = false
+        #expect(!windows.keepsOnTop)
         tv.stop()
     }
 
@@ -82,12 +191,7 @@ private final class MemoryStore: CredentialStore, @unchecked Sendable {
 
     /// Clicks, a long press and a swipe, given straight to the touch view.
     @Test func mouse() async throws {
-        let remote = makeRemote()
-        let device = AppleTVDevice(name: "Den", model: "AppleTV5,3", endpoint: try await tv.start())
-        remote.choose(device)
-        try await wait("PIN") { remote.phase == .enterPIN("Den", wasWrong: false) }
-        remote.submit(pin: "1234")
-        try await wait("connected") { remote.isConnected }
+        let remote = try await connect(makeWindows().hub, "Den")
 
         let view = TouchView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)

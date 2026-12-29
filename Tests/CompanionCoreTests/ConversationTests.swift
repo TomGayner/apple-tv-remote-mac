@@ -96,12 +96,12 @@ final class MemoryStore: CredentialStore, @unchecked Sendable {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func controller() -> RemoteController {
+    private func makeHub() -> AppleTVHub {
         var timing = RemoteController.Timing()
         timing.retryDelays = [.milliseconds(50)]
         timing.requestTimeout = .milliseconds(800)
         timing.tapLength = .milliseconds(1)
-        return RemoteController(store: store, defaults: defaults, displayName: "Test Mac", timing: timing)
+        return AppleTVHub(store: store, defaults: defaults, displayName: "Test Mac", timing: timing)
     }
 
     private func wait(_ what: Comment, until condition: () -> Bool) async throws {
@@ -112,33 +112,101 @@ final class MemoryStore: CredentialStore, @unchecked Sendable {
         }
     }
 
-    private func connected(_ tv: FakeAppleTV) async throws -> (RemoteController, AppleTVDevice) {
-        let device = AppleTVDevice(name: "Den", model: "AppleTV5,3", endpoint: try await tv.start())
-        let remote = controller()
-        remote.found([device])
-        #expect(remote.phase == .choosing)
-        remote.choose(device)
-        try await wait("PIN prompt") { remote.phase == .enterPIN("Den", wasWrong: false) }
+    private func connect(_ hub: AppleTVHub, _ name: String) async throws -> RemoteController {
+        let remote = hub.open(name)
+        try await wait("PIN prompt") { remote.phase == .enterPIN(name, wasWrong: false) }
         remote.submit(pin: "1234")
-        try await wait("connected") { remote.phase == .connected("Den") }
-        return (remote, device)
+        try await wait("connected") { remote.isConnected }
+        return remote
+    }
+
+    private func connected(_ tv: FakeAppleTV) async throws -> (RemoteController, AppleTVHub) {
+        let hub = makeHub()
+        hub.found([AppleTVDevice(name: "Den", model: "AppleTV5,3", endpoint: try await tv.start())])
+        return (try await connect(hub, "Den"), hub)
     }
 
     @Test func wrongPINThenRightOneThenRemembered() async throws {
         let tv = FakeAppleTV()
         let device = AppleTVDevice(name: "Den", model: "AppleTV5,3", endpoint: try await tv.start())
-        let remote = controller()
-        remote.found([device])
-        remote.choose(device)
+        let hub = makeHub()
+        hub.found([device])
+        #expect(hub.remotes.isEmpty && hub.names == ["Den"]) // nothing happens until the user picks one
+        let remote = hub.open("Den")
         try await wait("PIN prompt") { remote.phase == .enterPIN("Den", wasWrong: false) }
+        #expect(hub.remembered.isEmpty)
         remote.submit(pin: "0000")
         try await wait("second prompt") { remote.phase == .enterPIN("Den", wasWrong: true) }
         remote.submit(pin: "1234")
         try await wait("connected") { remote.isConnected }
 
-        let next = controller() // as if the app were opened again
+        let next = makeHub() // as if the app were opened again
         next.found([device])
-        try await wait("connected without a PIN") { next.isConnected }
+        try await wait("connected without a PIN") { next.remote(named: "Den")?.isConnected == true }
+        tv.stop()
+    }
+
+    @Test func severalAtOnce() async throws {
+        let first = FakeAppleTV(), second = FakeAppleTV()
+        let devices = [AppleTVDevice(name: "Den", model: "AppleTV5,3", endpoint: try await first.start()),
+                       AppleTVDevice(name: "Attic", model: "AppleTV14,1", endpoint: try await second.start())]
+        let hub = makeHub()
+        hub.found(devices)
+        let den = try await connect(hub, "Den"), attic = try await connect(hub, "Attic")
+        #expect(den.isConnected && hub.open("Den") === den)
+        #expect(hub.names == ["Attic", "Den"])
+
+        // Each remote controls its own TV only.
+        den.tap(.up)
+        attic.tap(.down)
+        func codes(_ tv: FakeAppleTV) -> [Int64] { tv.received.filter { $0.name == "_hidC" }.map { $0.content["_hidC"]!.intValue! } }
+        try await wait("both pressed") { codes(first).count == 2 && codes(second).count == 2 }
+        #expect(codes(first) == [1, 1] && codes(second) == [2, 2])
+        second.sendPowerState(awake: false)
+        try await wait("one asleep") { attic.isAwake == false }
+        #expect(den.isAwake == true)
+
+        // Trouble with one leaves the other alone.
+        first.setIgnoresCommands(true)
+        den.tap(.up)
+        try await wait("one lost") { !den.isConnected }
+        #expect(attic.isConnected)
+        first.setIgnoresCommands(false)
+        try await wait("one back") { den.isConnected }
+
+        // Both come back when the app is opened again. A closed one stays closed, but is still paired.
+        let next = makeHub()
+        next.found(devices)
+        try await wait("both reconnected") { next.remotes.count == 2 && next.remotes.allSatisfy(\.isConnected) }
+        next.close("Den")
+        #expect(makeHub().remotes.map(\.name) == ["Attic"])
+        let again = next.open("Den")
+        try await wait("no PIN needed") { again.isConnected }
+        first.stop()
+        second.stop()
+    }
+
+    /// Versions up to 1.1 remembered one Apple TV under another name.
+    @Test func keepsTheAppleTVFromOlderVersions() async throws {
+        let tv = FakeAppleTV()
+        let (_, hub) = try await connected(tv)
+        defaults.removeObject(forKey: "connectedAppleTVs")
+        defaults.set("Den", forKey: "lastAppleTV")
+        let updated = makeHub()
+        updated.found(hub.devices)
+        try await wait("connected") { updated.remote(named: "Den")?.isConnected == true }
+        updated.close("Den")
+        #expect(makeHub().remotes.isEmpty)
+        tv.stop()
+    }
+
+    /// Opening the app must never put a PIN on someone's TV by itself.
+    @Test func doesNotPairByItself() async throws {
+        let tv = FakeAppleTV()
+        defaults.set(["Den"], forKey: "connectedAppleTVs")
+        let hub = makeHub()
+        hub.found([AppleTVDevice(name: "Den", model: "AppleTV5,3", endpoint: try await tv.start())])
+        #expect(hub.remote(named: "Den")?.phase == .needsPairing("Den"))
         tv.stop()
     }
 
@@ -161,6 +229,21 @@ final class MemoryStore: CredentialStore, @unchecked Sendable {
         #expect(tv.volume == 0.5)
         tv.sendPowerState(awake: false)
         try await wait("asleep") { remote.isAwake == false }
+        tv.stop()
+    }
+
+    @Test func listsAndOpensApps() async throws {
+        let tv = FakeAppleTV()
+        let (remote, _) = try await connected(tv)
+        try await wait("apps") { remote.apps != nil }
+        #expect(remote.apps?.map(\.name) == ["Photos", "Settings", "Video"])
+        remote.open(TVApp(id: "com.example.video", name: "Video"))
+        try await wait("opened") { tv.received.last { $0.name == "_launchApp" }?.content == ["_bundleID": "com.example.video"] }
+        #expect(remote.notice == nil)
+        remote.open(TVApp(id: "com.example.deleted", name: "Gone"))
+        try await wait("refused") { remote.notice == "Couldn’t open Gone." }
+        tv.dropConnections()
+        try await wait("list cleared") { remote.apps == nil }
         tv.stop()
     }
 
@@ -205,7 +288,7 @@ final class MemoryStore: CredentialStore, @unchecked Sendable {
 
     @Test func forgottenByTheTV() async throws {
         let tv = FakeAppleTV()
-        let (remote, _) = try await connected(tv)
+        let (remote, hub) = try await connected(tv)
         tv.forgetPairings()
         tv.dropConnections()
         try await wait("asks to pair") { remote.phase == .needsPairing("Den") }
@@ -213,8 +296,8 @@ final class MemoryStore: CredentialStore, @unchecked Sendable {
         try await wait("PIN prompt") { remote.phase == .enterPIN("Den", wasWrong: false) }
         remote.submit(pin: "1234")
         try await wait("connected") { remote.isConnected }
-        remote.forgetCurrentDevice()
-        #expect(store.load(device: "Den") == nil && remote.rememberedDevice == nil)
+        hub.forget("Den")
+        #expect(store.load(device: "Den") == nil && hub.remembered.isEmpty && hub.remotes.isEmpty)
         tv.stop()
     }
 }

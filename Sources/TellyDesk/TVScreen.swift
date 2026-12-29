@@ -18,6 +18,7 @@ final class TVScreen {
     private(set) var isBlack = false
     @ObservationIgnored let session = AVCaptureSession()
 
+    @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var watcher: FrameWatcher?
     private static let queue = DispatchQueue(label: "local.appletvremote.screen")
@@ -30,8 +31,18 @@ final class TVScreen {
 
     private var logName: String { if case .failed(let reason) = state { "failed: \(reason)" } else { "\(state)" } }
 
-    /// Shows the named Apple TV until the surrounding task is cancelled, which happens when the window closes.
-    func run(name: String) async {
+    /// Shows the named Apple TV until `stop`. Starting again retries.
+    func start(_ name: String) {
+        task?.cancel()
+        task = Task { await run(name: name) }
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+
+    private func run(name: String) async {
         generation += 1
         let mine = generation
         tearDown()
