@@ -93,7 +93,7 @@ private func hex(_ value: OPACK) -> String { value.encoded().hexString }
 @Suite struct FrameTests {
     @Test func plainFramesSurviveSplitting() throws {
         var sender = FrameCodec(), receiver = FrameCodec()
-        let frames = [Frame(.pairSetupStart, Data("hello".utf8)), Frame(.noOp, Data()), Frame(.pairSetupNext, Data(repeating: 7, count: 70_000))]
+        let frames = [Frame(.pairSetupStart, Data("hello".utf8)), Frame(.noOp, Data()), Frame(.pairSetupNext, Data(repeating: 7, count: 65_000))]
         let stream = try frames.reduce(into: Data()) { $0 += try sender.encode($1) }
         #expect(stream.prefix(4) == Data([3, 0, 0, 5]))
         var received: [Frame] = []
@@ -117,6 +117,9 @@ private func hex(_ value: OPACK) -> String { value.encoded().hexString }
         #expect(try server.next() == frame)
         #expect(try server.next() == frame)
         #expect(try server.next() == nil)
+        let large = Frame(.encryptedOPACK, Data(repeating: 7, count: 70_000))
+        server.append(try client.encode(large))
+        #expect(try server.next() == large)
 
         var tampered = try client.encode(frame)
         tampered[tampered.count - 1] ^= 1
@@ -126,6 +129,7 @@ private func hex(_ value: OPACK) -> String { value.encoded().hexString }
 
     @Test func refusesHugeFrames() {
         var codec = FrameCodec()
+        codec.enableEncryption(outgoingKey: .random(32), incomingKey: .random(32))
         codec.append(Data([8, 0xFF, 0xFF, 0xFF]))
         #expect(throws: FrameCodec.TooLarge.self) { try codec.next() }
     }

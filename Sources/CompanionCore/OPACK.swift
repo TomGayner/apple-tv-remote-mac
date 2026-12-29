@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The layout follows pyatv's documentation, with two details taken from comparing against macOS's own
 /// encoder: integers are signed (so 128 needs two bytes), and -1 has its own one-byte form.
-public indirect enum OPACK: Equatable, Sendable {
+public indirect enum OPACK: Hashable, Sendable {
     case null
     case bool(Bool)
     case int(Int64)
@@ -15,7 +15,7 @@ public indirect enum OPACK: Equatable, Sendable {
     case array([OPACK])
     case dictionary([Pair])
 
-    public struct Pair: Equatable, Sendable {
+    public struct Pair: Hashable, Sendable {
         public let key: OPACK
         public let value: OPACK
         public init(_ key: OPACK, _ value: OPACK) { self.key = key; self.value = value }
@@ -138,14 +138,25 @@ public extension OPACK {
 
 // MARK: Decoding
 
+/// The distinct values read so far, in order. The set keeps lookups quick however many there are.
+private struct SeenValues {
+    private(set) var list: [OPACK] = []
+    private var known: Set<OPACK> = []
+
+    mutating func add(_ value: OPACK) {
+        // NaN never equals itself, so in the set every one would collide with all the others.
+        if case .double(let number) = value, number.isNaN { list.append(value) } else if known.insert(value).inserted { list.append(value) }
+    }
+}
+
 public extension OPACK {
     init(decoding data: Data) throws {
         var reader = ByteReader(data)
-        var seen: [OPACK] = []
+        var seen = SeenValues()
         do { self = try Self.decode(&reader, &seen, depth: 0) } catch is ByteReader.OutOfData { throw DecodingError.truncated }
     }
 
-    private static func decode(_ reader: inout ByteReader, _ seen: inout [OPACK], depth: Int) throws -> OPACK {
+    private static func decode(_ reader: inout ByteReader, _ seen: inout SeenValues, depth: Int) throws -> OPACK {
         guard depth < 32 else { throw DecodingError.tooDeep }
         let tag = try reader.byte()
         let value: OPACK
@@ -170,8 +181,8 @@ public extension OPACK {
         case 0x61...0x64: value = try string(reader.take(reader.length(Int(tag) - 0x60)))
         case 0x70...0x90: value = .data(try reader.take(Int(tag) - 0x70))
         case 0x91...0x94: value = .data(try reader.take(reader.length(1 << (Int(tag) - 0x91))))
-        case 0xA0...0xC0: return try reference(Int(tag) - 0xA0, seen)
-        case 0xC1, 0xC2: return try reference(reader.length(Int(tag) - 0xC0), seen)
+        case 0xA0...0xC0: return try reference(Int(tag) - 0xA0, seen.list)
+        case 0xC1, 0xC2: return try reference(reader.length(Int(tag) - 0xC0), seen.list)
         case 0xD0...0xDF:
             var items: [OPACK] = []
             try repeatItems(tag, &reader) { items.append(try decode(&$0, &seen, depth: depth + 1)) }
@@ -187,7 +198,7 @@ public extension OPACK {
         }
         switch value {
         case .string(""), .data(Data()), .int(-1...39): break // one-byte values are never shared
-        default: if !seen.contains(value) { seen.append(value) }
+        default: seen.add(value)
         }
         return value
     }

@@ -143,6 +143,8 @@ public actor CompanionClient {
             keysAfterVerify = nil
             resume(.frame(type), message)
         case .encryptedOPACK, .unencryptedOPACK, .privateOPACK:
+            // Before sign-in, anything on the network could be sending this.
+            guard codec.isEncrypted else { return log.error("Ignored a message sent before sign-in") }
             switch message["_t"]?.intValue {
             case 1: handleEvent(message["_i"]?.stringValue ?? "", message["_c"] ?? .null)
             case 3: if let id = message["_x"]?.intValue { resume(.transfer(id), message) }

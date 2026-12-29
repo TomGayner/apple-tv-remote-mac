@@ -75,7 +75,9 @@ enum BinaryPlist {
         let offsetWidth = Int(bytes[trailer + 6]), idWidth = Int(bytes[trailer + 7])
         let count = try number(trailer + 8, 8), root = try number(trailer + 16, 8), table = try number(trailer + 24, 8)
         guard count > 0, count <= bytes.count, table >= 0, table < bytes.count else { throw Malformed() }
-        var budget = 20_000 // stops a hostile file that shares objects from expanding without limit
+        // These stop a hostile file that shares objects from expanding without limit.
+        var budget = 20_000
+        var byteBudget = (1 << 20) + 4 * bytes.count
 
         func object(_ id: Int, _ depth: Int) throws -> PlistValue {
             budget -= 1
@@ -95,6 +97,8 @@ enum BinaryPlist {
             }
             func slice(_ length: Int, scale: Int = 1) throws -> Data {
                 guard length >= 0, length <= (bytes.count - offset) / scale else { throw Malformed() }
+                byteBudget -= length * scale
+                guard byteBudget >= 0 else { throw Malformed() }
                 return Data(bytes[offset..<offset + length * scale])
             }
             switch head & 0xF0 {

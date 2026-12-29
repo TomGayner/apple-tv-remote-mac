@@ -18,12 +18,16 @@ public struct FrameCodec: Sendable {
     public struct TooLarge: Error {}
     private static let tagLength = 16
     private static let maximumPayload = 4 << 20
+    /// Until the Apple TV has proved who it is, only short pairing messages are expected.
+    private static let maximumPayloadBeforeSignIn = 64 << 10
 
     private var buffer = Data()
     private var outgoing: (key: SymmetricKey, counter: UInt64)?
     private var incoming: (key: SymmetricKey, counter: UInt64)?
 
     public init() {}
+
+    public var isEncrypted: Bool { incoming != nil }
 
     public mutating func enableEncryption(outgoingKey: Data, incomingKey: Data) {
         outgoing = (SymmetricKey(data: outgoingKey), 0)
@@ -47,7 +51,7 @@ public struct FrameCodec: Sendable {
         guard buffer.count >= 4 else { return nil }
         let header = Data(buffer.prefix(4))
         let length = Int(header[1]) << 16 | Int(header[2]) << 8 | Int(header[3])
-        guard length <= Self.maximumPayload else { throw TooLarge() }
+        guard length <= (isEncrypted ? Self.maximumPayload : Self.maximumPayloadBeforeSignIn) else { throw TooLarge() }
         guard buffer.count >= 4 + length else { return nil }
         let payload = Data(buffer.dropFirst(4).prefix(length))
         buffer = Data(buffer.dropFirst(4 + length))
