@@ -176,6 +176,7 @@ private struct Message<Actions: View>: View {
 
 private struct RemoteView: View {
     let remote: RemoteController
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(spacing: 16) {
@@ -216,6 +217,10 @@ private struct RemoteView: View {
             }
             .lineLimit(1)
             Spacer()
+            Button { openWindow(id: "screen") } label: { Image(systemName: "display").frame(width: 24, height: 24).contentShape(.rect) }
+                .buttonStyle(.plain)
+                .help("Show Screen (⌘D)")
+                .accessibilityLabel("Show Screen")
             Button { remote.togglePower() } label: { Image(systemName: "power").frame(width: 24, height: 24).contentShape(.rect) }
                 .buttonStyle(.plain)
                 .disabled(!remote.isConnected)

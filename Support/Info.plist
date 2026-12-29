@@ -16,6 +16,8 @@
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>TellyDesk finds and controls the Apple TV on your home network.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>macOS treats your Apple TV’s screen as a camera. TellyDesk uses this only to show that screen, and records nothing.</string>
 	<key>NSBonjourServices</key>
 	<array><string>_companion-link._tcp</string></array>
 </dict>

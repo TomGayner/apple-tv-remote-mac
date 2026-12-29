@@ -86,7 +86,7 @@ Click the remote window first, so it receives your keys.
 | − | Volume down |
 | M | Mute or unmute |
 
-Hold a key to hold that button, for example an arrow to keep moving. ⌘↑ and ⌘↓ also change the volume, and ⌘Q quits the app.
+Hold a key to hold that button, for example an arrow to keep moving. ⌘↑ and ⌘↓ also change the volume, ⌘D shows the Apple TV's screen, and ⌘Q quits the app.
 
 ## Mouse and trackpad
 
@@ -102,6 +102,15 @@ The menu bar icon has the main buttons too. Turn it off under **Remote › Show 
 ## Typing
 
 When a text field is selected on the TV, a box appears in the app. What you type replaces the text on the TV. Return or Esc takes the keyboard back to controlling the TV.
+
+## Seeing the Apple TV's screen
+
+Click the display icon in the remote window, or press ⌘D. The keyboard shortcuts work in the screen window too.
+
+- macOS asks for **camera** permission, because it treats the Apple TV's screen as a camera. The app only shows the picture and never records it.
+- The first time, a code may appear on the TV. Type it into the Mac.
+- There's no sound, and protected video, such as Netflix, shows as black.
+- With nothing plugged into its HDMI port, the Apple TV may send no picture. An HDMI dummy plug may fix that.
 
 ## Known limitations
 

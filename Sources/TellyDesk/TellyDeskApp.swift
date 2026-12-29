@@ -19,9 +19,15 @@ struct TellyDeskApp: App {
             CommandMenu("Remote") {
                 RemoteCommands(remote: delegate.remote)
                 Divider()
+                ShowScreenCommand()
                 Toggle("Show in Menu Bar", isOn: $showInMenuBar)
             }
         }
+
+        Window("Apple TV Screen", id: "screen") {
+            ScreenWindow(remote: delegate.remote, screen: delegate.screen)
+        }
+        .defaultSize(width: 960, height: 540)
 
         MenuBarExtra("TellyDesk", systemImage: "appletvremote.gen4", isInserted: $showInMenuBar) {
             MenuBarContent(remote: delegate.remote)
@@ -32,6 +38,7 @@ struct TellyDeskApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let remote = RemoteController(displayName: Host.current().localizedName ?? "Mac")
+    let screen = TVScreen()
     private var keyboard: KeyboardControl?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -83,6 +90,7 @@ struct MenuBarContent: View {
             openWindow(id: "remote")
             NSApp.activate()
         }
+        ShowScreenCommand()
         Divider()
         RemoteCommands(remote: remote)
         Divider()
