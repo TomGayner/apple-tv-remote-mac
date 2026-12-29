@@ -2,19 +2,63 @@
 
 A small Mac app that works like the Apple TV remote on iPhone. It talks straight to the Apple TV over your home network. No account, no cloud, no third-party code.
 
-## Build and run
+## Install
 
-You need macOS 14 or later and Apple's Command Line Tools (`xcode-select --install`). Full Xcode isn't needed.
+There's no ready-made download. You build the app on your own Mac, which takes a few commands in Terminal.
+
+You need:
+
+- macOS 14 or later
+- an Apple TV on the same network as the Mac
+- access to this repository on GitHub, while it's private
+
+**1. Install Apple's Command Line Tools.** Skip this if you have them. Full Xcode isn't needed.
+
+```bash
+xcode-select --install
+```
+
+**2. Download the code.** GitHub may ask you to sign in.
+
+```bash
+git clone https://github.com/TomGayner/tellydesk.git
+```
+
+```bash
+cd tellydesk
+```
+
+**3. Build the app.**
 
 ```bash
 ./scripts/build-app.sh
 ```
 
+**4. Copy it to Applications and open it.**
+
 ```bash
-open "build/TellyDesk.app"
+ditto "build/TellyDesk.app" "/Applications/TellyDesk.app"
 ```
 
-You can drag the finished app into Applications.
+```bash
+open "/Applications/TellyDesk.app"
+```
+
+Then pair it with your Apple TV, as described below.
+
+### Update
+
+Quit the app, then run this in the `tellydesk` folder and repeat steps 3 and 4:
+
+```bash
+git pull
+```
+
+You don't need to pair again, but macOS may ask about the Keychain. Enter your Mac password and choose **Always Allow**.
+
+### Uninstall
+
+Choose **Forget This Apple TV** in the app's ⋯ menu, quit the app, then move it from Applications to the Bin.
 
 ## Pairing
 
@@ -27,27 +71,43 @@ After that the app connects by itself. If you type a wrong PIN, the TV shows a n
 
 The pairing is stored in your login Keychain as "Apple TV Remote pairing". **Forget This Apple TV** (in the ⋯ menu) deletes it from the Mac. To remove the Mac from the Apple TV as well, use the TV's own Settings, under Remotes and Devices.
 
-## Controls
+## Keyboard shortcuts
+
+Click the remote window first, so it receives your keys.
+
+| Key | On the TV |
+| --- | --- |
+| ↑ ↓ ← → | Move |
+| Return | Select |
+| Esc | Back |
+| Space | Play/Pause |
+| H | TV/Home |
+| + (or =) | Volume up |
+| − | Volume down |
+| M | Mute or unmute |
+
+Hold a key to hold that button, for example an arrow to keep moving. ⌘↑ and ⌘↓ also change the volume, and ⌘Q quits the app.
+
+## Mouse and trackpad
 
 | On the Mac | On the TV |
 | --- | --- |
 | Drag on the touch area, or scroll over it with two fingers | Swipe |
-| Click the middle / an edge of the touch area | Select / arrow |
+| Click the middle of the touch area | Select |
+| Click an edge of the touch area | Move that way |
 | Hold the mouse button on the touch area or a button | Hold |
-| Arrow keys, Return | Move, select |
-| Esc | Back |
-| Space | Play/Pause |
-| H | TV/Home |
-| + and −, M | Volume, mute |
-
-When a text field is selected on the TV, a box appears in the app. What you type replaces the text on the TV. Return or Esc takes the keyboard back to controlling the TV.
 
 The menu bar icon has the main buttons too. Turn it off under **Remote › Show in Menu Bar**.
+
+## Typing
+
+When a text field is selected on the TV, a box appears in the app. What you type replaces the text on the TV. Return or Esc takes the keyboard back to controlling the TV.
 
 ## Known limitations
 
 - **Unofficial.** Apple doesn't document this protocol, so a tvOS update could break the app.
-- **Volume** depends on your setup. The buttons send the same commands as Apple's remote, but the Apple TV must be able to control your TV or speaker.
+- **Volume** depends on your setup. The buttons send the same commands as Apple's remote, but the Apple TV must be able to control your TV or speaker. Many computer monitors don't allow it.
+- **TV/Home** opens the Apple TV app or the Home Screen, depending on the Home Button setting on the Apple TV (Settings, under Remotes and Devices). If it opens the Apple TV app, press it again for the Home Screen.
 - **Mute** isn't a button in the protocol. The app sets the volume to zero and restores it, so it only works when the Apple TV can set an exact volume. Otherwise the button is greyed out.
 - **Text** is visible in the app as you type, even for password fields.
 - **Renaming** the Apple TV means pairing again, because the app remembers it by name.
