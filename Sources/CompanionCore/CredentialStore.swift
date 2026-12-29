@@ -12,6 +12,7 @@ public struct KeychainStore: CredentialStore {
     public struct Failure: Error, Equatable { public let status: OSStatus }
     private let service: String
 
+    /// The name is from before the app was called TellyDesk. Changing it would lose existing pairings.
     public init(service: String = "Apple TV Remote pairing") { self.service = service }
 
     private func query(_ device: String) -> [CFString: Any] {

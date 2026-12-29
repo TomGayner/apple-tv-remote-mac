@@ -1,6 +1,6 @@
-# TellyDesk for Mac
+# TellyDesk
 
-A small Mac app that works like the Apple TV remote on iPhone. It talks straight to the Apple TV over your home network. No account, no cloud, no third-party code.
+See and control your Apple TV from your Mac. TellyDesk works like the Apple TV remote on an iPhone, and can show the Apple TV's screen in a window. It talks straight to the Apple TV over your home network. No account, no cloud, no third-party code.
 
 ## Install
 
