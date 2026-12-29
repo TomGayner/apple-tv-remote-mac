@@ -1,0 +1,16 @@
+HOW TO INSTALL TELLYDESK
+
+You need macOS 14 or later, and an Apple TV on the same network.
+
+1. Drag "TellyDesk" onto the Applications folder next to it.
+2. Open it from Applications. macOS will say it can't check the app,
+   because it isn't registered with Apple. Click Done, not Move to Bin.
+3. Open System Settings > Privacy & Security, scroll down and click
+   Open Anyway next to "TellyDesk". You only do this once.
+   (On macOS 14 you can instead right-click the app and choose Open.)
+4. Allow local network access when asked, choose your Apple TV, and type
+   in the PIN it shows.
+
+Only do this if you trust the person who gave you this file.
+
+This is an unofficial app. It isn't made or approved by Apple.

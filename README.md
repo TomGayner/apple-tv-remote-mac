@@ -4,7 +4,18 @@ A small Mac app that works like the Apple TV remote on iPhone. It talks straight
 
 ## Install
 
-There's no ready-made download. You build the app on your own Mac, which takes a few commands in Terminal.
+1. Download **TellyDesk.dmg** from the [Releases page](https://github.com/TomGayner/tellydesk/releases/latest). While this repository is private, you need to be signed in to GitHub with access to it.
+2. Open it and drag **TellyDesk** onto **Applications**.
+3. Open the app from Applications. macOS blocks it the first time, because it isn't registered with Apple. Click **Done**.
+4. Go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
+
+Then pair it with your Apple TV, as described below. You need macOS 14 or later, on an Apple silicon or Intel Mac.
+
+To update, quit the app and repeat these steps with the new version.
+
+## Build it yourself
+
+This takes a few commands in Terminal, and avoids the warning in step 3 above.
 
 You need:
 
@@ -45,6 +56,16 @@ open "/Applications/TellyDesk.app"
 ```
 
 Then pair it with your Apple TV, as described below.
+
+### Make an installer to share
+
+This builds `build/TellyDesk.dmg`, which works on Apple silicon and Intel Macs. People open it and drag the app into Applications.
+
+```bash
+./scripts/make-dmg.sh
+```
+
+The app isn't registered with Apple, so macOS blocks a downloaded copy the first time. `How to install.txt` in the disk image explains how to allow it.
 
 ### Update
 

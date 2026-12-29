@@ -79,7 +79,8 @@ final class MemoryStore: CredentialStore, @unchecked Sendable {
         tv.setIgnoresCommands(true)
         await #expect(throws: CompanionError.timedOut) { try await client.send(.home, pressed: true) }
         tv.stop()
-        let gone = CompanionClient(endpoint: endpoint, timeout: .seconds(2))
+        // Nothing listens on port 1. The pretend TV's own port may be reused straight away by another test.
+        let gone = CompanionClient(endpoint: .hostPort(host: "127.0.0.1", port: 1), timeout: .seconds(2))
         await #expect(throws: CompanionError.self) { try await gone.open() }
     }
 }
